@@ -11,7 +11,7 @@ build/
 *.egg-info/
 
 # Model artifacts (use Git LFS or download script)
-backend/model.pkl
+# backend/model.pkl  # included in repo for judges
 
 # IDE
 .vscode/
