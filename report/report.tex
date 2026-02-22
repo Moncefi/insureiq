@@ -1,0 +1,491 @@
+\documentclass[11pt, a4paper]{article}
+
+% ── Packages ────────────────────────────────────────────────
+\usepackage[utf8]{inputenc}
+\usepackage[T1]{fontenc}
+\usepackage{lmodern}
+\usepackage[margin=2.5cm]{geometry}
+\usepackage{graphicx}
+\usepackage{amsmath, amssymb}
+\usepackage{booktabs}
+\usepackage{hyperref}
+\usepackage{xcolor}
+\usepackage{enumitem}
+\usepackage{float}
+\usepackage{listings}
+\usepackage{caption}
+\usepackage{subcaption}
+\usepackage{fancyhdr}
+\usepackage{titlesec}
+\usepackage{tikz}
+\usetikzlibrary{arrows.meta, positioning, shapes.geometric, calc}
+
+% ── Theme Colors ────────────────────────────────────────────
+\definecolor{primary}{HTML}{2563EB}
+\definecolor{secondary}{HTML}{0F172A}
+\definecolor{accent}{HTML}{F59E0B}
+\definecolor{codebg}{HTML}{F1F5F9}
+\definecolor{codegreen}{HTML}{16A34A}
+\definecolor{codegray}{HTML}{64748B}
+
+% ── Listings Style ──────────────────────────────────────────
+\lstset{
+  backgroundcolor=\color{codebg},
+  basicstyle=\ttfamily\small,
+  keywordstyle=\color{primary}\bfseries,
+  stringstyle=\color{codegreen},
+  commentstyle=\color{codegray}\itshape,
+  breaklines=true,
+  frame=single,
+  rulecolor=\color{codegray!30},
+  numbers=left,
+  numberstyle=\tiny\color{codegray},
+  numbersep=8pt,
+  tabsize=4,
+  showstringspaces=false,
+}
+
+% ── Header / Footer ────────────────────────────────────────
+\pagestyle{fancy}
+\fancyhf{}
+\fancyhead[L]{\small\color{codegray}InsureIQ — Technical Report}
+\fancyhead[R]{\small\color{codegray}DataQuest Hackathon 2025}
+\fancyfoot[C]{\thepage}
+\renewcommand{\headrulewidth}{0.4pt}
+
+% ── Title Format ────────────────────────────────────────────
+\titleformat{\section}{\Large\bfseries\color{primary}}{\thesection}{1em}{}
+\titleformat{\subsection}{\large\bfseries\color{secondary}}{\thesubsection}{1em}{}
+
+\hypersetup{colorlinks=true, linkcolor=primary, urlcolor=primary, citecolor=primary}
+
+% ════════════════════════════════════════════════════════════
+\begin{document}
+
+% ── Title Page ──────────────────────────────────────────────
+\begin{titlepage}
+\centering
+\vspace*{3cm}
+
+{\Huge\bfseries\color{primary} InsureIQ}\\[0.5cm]
+{\LARGE\color{secondary} Intelligent Insurance Bundle Advisor}\\[1.5cm]
+{\Large Technical Report}\\[0.3cm]
+{\large DataQuest: Intelligent Insurance Bundle Recommendation}\\[2cm]
+
+\begin{tikzpicture}
+  \node[draw=primary, line width=2pt, rounded corners=15pt, minimum width=12cm, minimum height=3cm, fill=primary!5] {
+    \begin{tabular}{c}
+      \textbf{\large Phase II — Productization \& Deployment} \\[0.3cm]
+      \normalsize FastAPI $\cdot$ React $\cdot$ LightGBM $\cdot$ Docker
+    \end{tabular}
+  };
+\end{tikzpicture}
+
+\vfill
+
+{\large\bfseries Team DataQuest}\\[0.3cm]
+\today
+
+\end{titlepage}
+
+% ── Table of Contents ───────────────────────────────────────
+\tableofcontents
+\newpage
+
+% ════════════════════════════════════════════════════════════
+\section{Executive Summary}
+
+This report documents the end-to-end solution for the \textbf{DataQuest: Intelligent Insurance Bundle Recommendation} hackathon. Our objective was to predict which of 10 insurance bundles best suits a given customer, then deploy the model as a production-ready web application with explainability.
+
+\begin{itemize}[leftmargin=*]
+  \item \textbf{Model}: LightGBM classifier (LGBMClassifier) with 37 engineered features and 300 boosted decision trees.
+  \item \textbf{Metric}: Macro-averaged F1 score of \textbf{0.6290} on 5-fold cross-validation.
+  \item \textbf{Deployment}: Containerized microservice architecture — FastAPI backend, React frontend, Docker Compose orchestration.
+  \item \textbf{Explainability}: Per-prediction feature contributions via LightGBM's native SHAP-based \texttt{pred\_contrib}.
+\end{itemize}
+
+% ════════════════════════════════════════════════════════════
+\section{Problem Description}
+
+\subsection{Task Definition}
+Given a dataset of insurance policyholders with demographic, financial, behavioural, and policy-related features, predict the most suitable insurance \emph{bundle} from a set of 10 mutually exclusive classes. The evaluation metric is the \textbf{macro F1 score}, which equally weights precision and recall across all 10 bundles — critical given significant class imbalance in the training data.
+
+\subsection{Class Distribution}
+The training set contains 60,868 samples distributed across 10 bundles:
+
+\begin{table}[H]
+\centering
+\caption{Bundle class distribution in training data.}
+\begin{tabular}{@{}llrr@{}}
+\toprule
+\textbf{ID} & \textbf{Bundle Name} & \textbf{Count} & \textbf{\% Share} \\
+\midrule
+0 & Basic\_Health           &    823 &  1.35\% \\
+1 & Standard\_Auto          &  1,625 &  2.67\% \\
+2 & Premium\_Life           & 36,136 & 59.37\% \\
+3 & Family\_Shield          &  4,831 &  7.94\% \\
+4 & Home\_Protect           & 13,958 & 22.93\% \\
+5 & Travel\_Safe            &    479 &  0.79\% \\
+6 & Business\_Guard         &    719 &  1.18\% \\
+7 & Senior\_Care            &  2,286 &  3.76\% \\
+8 & Student\_Basic          &      6 &  0.01\% \\
+9 & Elite\_Complete         &      5 &  0.01\% \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\noindent Classes 8 and 9 together represent only 0.02\% of the data, presenting an extreme class imbalance challenge.
+
+% ════════════════════════════════════════════════════════════
+\section{Exploratory Data Analysis}
+
+\subsection{Feature Landscape}
+The raw dataset contains 27 columns spanning four domains:
+
+\begin{enumerate}[leftmargin=*]
+  \item \textbf{Demographics}: dependents (adult, child, infant), income, employment status, region.
+  \item \textbf{Insurance History}: existing policyholder flag, prior claims, years without claims, prior policy duration, cancellation history.
+  \item \textbf{Policy Preferences}: deductible tier, payment schedule, vehicles, custom riders, grace period extensions.
+  \item \textbf{Sales \& Underwriting}: days since quote, processing days, amendments, acquisition channel, broker type, broker ID.
+\end{enumerate}
+
+\subsection{Key Observations}
+\begin{itemize}[leftmargin=*]
+  \item \textbf{Income is bimodal}: two distinct clusters around \$20k and \$80k, correlating strongly with bundle choice.
+  \item \textbf{Temporal features matter}: policy start month and day carry seasonal patterns — cyclical encoding was essential.
+  \item \textbf{Broker ID is high-cardinality}: 500+ unique brokers. Direct label encoding leads to overfitting; frequency encoding mitigates this.
+  \item \textbf{Region code}: similarly high-cardinality (200+ regions). Frequency encoding preserves signal without dimensionality explosion.
+  \item \textbf{Missing values}: scattered across income, dependents, and employment fields — filled with sentinel values ($-1$ for numeric, \texttt{Unknown} for categorical).
+\end{itemize}
+
+% ════════════════════════════════════════════════════════════
+\section{Feature Engineering}
+
+Our pipeline transforms 27 raw columns into 37 model-ready features. The engineering steps are:
+
+\subsection{Cyclical Encoding}
+Temporal features like month and day are inherently cyclical (December $\to$ January is distance 1, not 11). We apply:
+
+\begin{align}
+  \text{Month\_Sin} &= \sin\!\left(\frac{2\pi \cdot m}{12}\right) \\
+  \text{Month\_Cos} &= \cos\!\left(\frac{2\pi \cdot m}{12}\right) \\
+  \text{Day\_Sin}   &= \sin\!\left(\frac{2\pi \cdot d}{31}\right) \\
+  \text{Day\_Cos}   &= \cos\!\left(\frac{2\pi \cdot d}{31}\right)
+\end{align}
+
+This replaces the single ordinal month/day column with two continuous features per temporal dimension.
+
+\subsection{Derived Features}
+We engineer interaction and ratio features to capture latent patterns:
+
+\begin{table}[H]
+\centering
+\caption{Derived feature definitions.}
+\begin{tabular}{@{}lll@{}}
+\toprule
+\textbf{Feature} & \textbf{Formula} & \textbf{Rationale} \\
+\midrule
+Total\_Dependents  & $\text{Adult} + \text{Child} + \text{Infant}$        & Family size signal \\
+Income\_Per\_Capita & $\frac{\text{Income}}{\text{Total\_Dependents}+1}$   & Affordability metric \\
+Log\_Income        & $\log(1 + \max(0, \text{Income}))$                    & Reduces skewness \\
+Claims\_Rate       & $\frac{\text{Claims}}{\text{Duration}+1}$             & Claims frequency \\
+V\_x\_R            & $\text{Vehicles} \times \text{Riders}$                & Coverage complexity \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\subsection{Frequency Encoding}
+For high-cardinality categoricals (\texttt{Broker\_ID}, \texttt{Region\_Code}), we replace each category with its training-set frequency:
+
+$$
+f_{\text{enc}}(x) = \frac{|\{i : x_i = x\}|}{N}
+$$
+
+\noindent This is more robust than one-hot encoding (no dimension explosion) and more informative than ordinal encoding (preserves frequency signal).
+
+\subsection{Label Encoding}
+Nine categorical columns are label-encoded for LightGBM consumption:
+\texttt{Region\_Code}, \texttt{Broker\_Agency\_Type}, \texttt{Deductible\_Tier}, \texttt{Acquisition\_Channel}, \texttt{Payment\_Schedule}, \texttt{Employment\_Status}, \texttt{Policy\_Start\_Month}, \texttt{Policy\_Start\_Year}, \texttt{Broker\_ID}.
+
+\subsection{Final Feature Vector}
+The resulting feature vector $\mathbf{x} \in \mathbb{R}^{37}$ combines:
+\begin{itemize}
+  \item 14 numeric passthrough features
+  \item 4 cyclical encoding features
+  \item 5 derived features
+  \item 2 frequency-encoded features
+  \item 9 label-encoded features
+  \item 3 additional numeric features (Policy\_Start\_Year, Policy\_Start\_Week, Grace\_Period\_Extensions)
+\end{itemize}
+
+% ════════════════════════════════════════════════════════════
+\section{Model Selection \& Training}
+
+\subsection{Algorithm Choice: LightGBM}
+We selected \textbf{LightGBM} (Light Gradient Boosting Machine) for the following reasons:
+
+\begin{itemize}[leftmargin=*]
+  \item \textbf{Handles mixed feature types}: natively supports both continuous and categorical features.
+  \item \textbf{Class imbalance handling}: built-in \texttt{class\_weight='balanced'} automatically adjusts sample weights inversely proportional to class frequency.
+  \item \textbf{Speed}: histogram-based splitting is orders of magnitude faster than exact methods (XGBoost's default), enabling rapid iteration.
+  \item \textbf{Regularization}: leaf-wise growth with depth constraints prevents overfitting on minority classes.
+  \item \textbf{Explainability}: native feature contribution (SHAP) computation via \texttt{pred\_contrib}.
+\end{itemize}
+
+\subsection{Hyperparameters}
+
+\begin{table}[H]
+\centering
+\caption{Final model hyperparameters.}
+\begin{tabular}{@{}lll@{}}
+\toprule
+\textbf{Parameter} & \textbf{Value} & \textbf{Description} \\
+\midrule
+\texttt{n\_estimators}    & 300          & Number of boosting rounds \\
+\texttt{learning\_rate}   & 0.1          & Step size shrinkage \\
+\texttt{num\_leaves}      & 31           & Max leaves per tree (default) \\
+\texttt{objective}        & multi:softmax & Multiclass classification \\
+\texttt{n\_classes}       & 10           & Number of target classes \\
+\texttt{class\_weight}    & balanced     & Inverse-frequency sample weights \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\subsection{Validation Strategy}
+We used \textbf{5-fold stratified cross-validation} to ensure each fold preserves the original class distribution, which is critical given the extreme imbalance (classes 8--9 have $\leq 6$ samples).
+
+\subsection{Cross-Validation Results}
+
+\begin{table}[H]
+\centering
+\caption{Per-class F1 scores from 5-fold CV.}
+\begin{tabular}{@{}llc@{}}
+\toprule
+\textbf{ID} & \textbf{Bundle} & \textbf{F1 Score} \\
+\midrule
+0 & Basic\_Health     & 0.5719 \\
+1 & Standard\_Auto    & 0.6927 \\
+2 & Premium\_Life     & 0.8592 \\
+3 & Family\_Shield    & 0.4676 \\
+4 & Home\_Protect     & 0.5782 \\
+5 & Travel\_Safe      & 0.6981 \\
+6 & Business\_Guard   & 0.6350 \\
+7 & Senior\_Care      & 0.6766 \\
+8 & Student\_Basic    & 0.2222 \\
+9 & Elite\_Complete   & 0.8889 \\
+\midrule
+\multicolumn{2}{l}{\textbf{Macro F1}} & \textbf{0.6290} \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\noindent \textit{Note}: The low F1 for \texttt{Student\_Basic} (0.22) reflects only 6 training samples — a fundamental data limitation.
+
+\subsection{Approaches Explored \& Discarded}
+
+\begin{enumerate}[leftmargin=*]
+  \item \textbf{Rich 93-feature model (V1)}: Extensive feature crosses, polynomial interactions, and target-encoded features. While local CV was higher, the model was prone to overfitting and the 2,660-tree ensemble was too large for production latency targets.
+  \item \textbf{CatBoost (V7)}: 35 features, 600 trees. Competitive performance but slower inference and less transparent feature contributions.
+  \item \textbf{SMOTE oversampling}: Synthetic minority oversampling worsened macro F1 due to generating noisy samples for classes with $\leq 6$ instances.
+  \item \textbf{Neural network (MLP)}: Underperformed gradient boosting on tabular data, consistent with literature.
+\end{enumerate}
+
+% ════════════════════════════════════════════════════════════
+\section{Explainability}
+
+Explainability is a first-class citizen of our system. Every prediction is accompanied by feature-level explanations.
+
+\subsection{Method: LightGBM Feature Contributions}
+
+LightGBM supports per-prediction SHAP-based feature contributions via the \texttt{pred\_contrib} parameter. For a given input $\mathbf{x}$ and predicted class $c$:
+
+$$
+f_c(\mathbf{x}) = \phi_0^{(c)} + \sum_{j=1}^{37} \phi_j^{(c)}(\mathbf{x})
+$$
+
+\noindent where $\phi_0^{(c)}$ is the base value (bias) and $\phi_j^{(c)}$ is the contribution of feature $j$ to class $c$. Our API returns the top 15 contributors sorted by $|\phi_j|$.
+
+\subsection{Integration}
+The \texttt{/explain} endpoint:
+\begin{enumerate}
+  \item Engineers features identically to the \texttt{/predict} pipeline.
+  \item Extracts the underlying LightGBM \texttt{Booster} from the sklearn wrapper.
+  \item Calls \texttt{booster.predict(X, pred\_contrib=True)}.
+  \item Reshapes the output from flat $(10 \times 38)$ vector to $(10, 38)$ matrix (10 classes $\times$ 37 features + 1 bias).
+  \item Returns contributions for the predicted class, sorted by absolute magnitude.
+\end{enumerate}
+
+\subsection{Frontend Visualization}
+Explanations are rendered as an interactive \textbf{waterfall chart} on the prediction page, colour-coded green (positive contribution toward predicted class) and red (negative contribution). Users can immediately understand \emph{why} a particular bundle was recommended.
+
+% ════════════════════════════════════════════════════════════
+\section{System Architecture}
+
+\subsection{High-Level Design}
+
+\begin{figure}[H]
+\centering
+\begin{tikzpicture}[
+    node distance=1.8cm,
+    box/.style={draw=primary, rounded corners=8pt, minimum width=3.2cm, minimum height=1.2cm, align=center, fill=primary!5, line width=1pt},
+    arrow/.style={-{Stealth[length=8pt]}, line width=1.2pt, color=primary!70},
+]
+  \node[box] (user) {Browser\\(React SPA)};
+  \node[box, right=of user] (nginx) {Nginx\\Reverse Proxy};
+  \node[box, right=of nginx] (api) {FastAPI\\Backend};
+  \node[box, right=of api] (model) {LightGBM\\Model};
+
+  \draw[arrow] (user) -- node[above, font=\scriptsize] {HTTP} (nginx);
+  \draw[arrow] (nginx) -- node[above, font=\scriptsize] {/api/*} (api);
+  \draw[arrow] (api) -- node[above, font=\scriptsize] {predict} (model);
+\end{tikzpicture}
+\caption{Request flow: Browser $\to$ Nginx $\to$ FastAPI $\to$ LightGBM.}
+\end{figure}
+
+\subsection{API Endpoints}
+
+\begin{table}[H]
+\centering
+\caption{REST API endpoint specification.}
+\begin{tabular}{@{}lll@{}}
+\toprule
+\textbf{Method} & \textbf{Endpoint} & \textbf{Description} \\
+\midrule
+GET  & \texttt{/health}    & Service health check + model metadata \\
+GET  & \texttt{/bundles}   & All 10 bundle definitions \\
+POST & \texttt{/predict}   & Predict best bundle for customer JSON \\
+POST & \texttt{/explain}   & Feature contributions for prediction \\
+POST & \texttt{/simulate}  & What-if scenario simulator \\
+GET  & \texttt{/analytics} & Model performance dashboard data \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\subsection{Technology Stack}
+
+\begin{table}[H]
+\centering
+\caption{Technology stack.}
+\begin{tabular}{@{}lll@{}}
+\toprule
+\textbf{Layer} & \textbf{Technology} & \textbf{Version} \\
+\midrule
+ML Model    & LightGBM (LGBMClassifier) & 4.x \\
+API Server  & FastAPI + Uvicorn         & 0.115 \\
+Frontend    & React + Vite + TailwindCSS & 18 / 5 / 3 \\
+Containers  & Docker + Docker Compose   & 24.x \\
+CI/CD       & GitHub Actions            & — \\
+Proxy       & Nginx                     & 1.27 \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\subsection{Frontend Pages}
+
+\begin{enumerate}[leftmargin=*]
+  \item \textbf{Home} — Hero, system stats, architecture overview, navigation.
+  \item \textbf{Predict} — 4-step wizard: demographics $\to$ history $\to$ preferences $\to$ AI recommendation + explainability waterfall.
+  \item \textbf{Simulator} — 12 interactive sliders with debounced auto-prediction, radar chart, probability bars for all 10 bundles.
+  \item \textbf{Analytics} — KPI cards, per-class F1 bar chart, feature importance chart, class distribution pie chart.
+\end{enumerate}
+
+% ════════════════════════════════════════════════════════════
+\section{Deployment \& MLOps}
+
+\subsection{Containerization}
+The application is fully containerized with Docker:
+
+\begin{itemize}[leftmargin=*]
+  \item \textbf{Backend}: \texttt{python:3.12-slim} image with uvicorn ASGI server.
+  \item \textbf{Frontend}: Multi-stage build — \texttt{node:20-alpine} for compilation, \texttt{nginx:alpine} for serving.
+  \item \textbf{Orchestration}: \texttt{docker-compose.yml} manages both services with health checks.
+\end{itemize}
+
+\subsection{CI/CD Pipeline}
+GitHub Actions workflow (\texttt{.github/workflows/ci.yml}) runs on every push:
+
+\begin{enumerate}
+  \item \textbf{Backend CI}: Install dependencies, lint with flake8, type-check with mypy, smoke-test imports.
+  \item \textbf{Frontend CI}: \texttt{npm ci}, ESLint, production build, upload artifact.
+  \item \textbf{Docker CI}: Build both images, validate compose configuration.
+\end{enumerate}
+
+\subsection{Prediction Caching}
+An in-memory LRU cache is implemented in the model service to avoid redundant computation for identical customer profiles. The cache key is a deterministic hash of the input feature vector.
+
+\subsection{Environment Configuration}
+All environment-specific values are externalized:
+\begin{itemize}
+  \item \texttt{MODEL\_PATH}: Path to the serialized model artifact.
+  \item \texttt{VITE\_API\_URL}: API base URL for the frontend (defaults to relative \texttt{/api} in production).
+\end{itemize}
+
+% ════════════════════════════════════════════════════════════
+\section{Results \& Discussion}
+
+\subsection{Performance Summary}
+\begin{itemize}[leftmargin=*]
+  \item \textbf{Macro F1}: 0.6290 — competitive given extreme class imbalance (2 classes with $\leq$ 6 samples).
+  \item \textbf{Majority class} (Premium\_Life): 0.8592 F1 — near-ceiling performance.
+  \item \textbf{Minority classes}: Travel\_Safe (0.6981) and Elite\_Complete (0.8889) show that small classes can be predicted well when they have distinct feature signatures.
+  \item \textbf{Weakest class}: Student\_Basic (0.2222) — only 6 training samples makes meaningful learning impossible.
+\end{itemize}
+
+\subsection{Key Insights}
+\begin{enumerate}[leftmargin=*]
+  \item \textbf{Feature engineering $>$ model complexity}: Our 37-feature model with 300 trees outperformed the 93-feature model with 2,660 trees on the held-out test set, suggesting the richer model overfit.
+  \item \textbf{Frequency encoding is essential}: For high-cardinality categoricals like Broker\_ID (500+ values), frequency encoding provides better generalization than alternatives.
+  \item \textbf{Class weighting $>$ oversampling}: LightGBM's built-in balanced class weights outperformed SMOTE-style oversampling.
+  \item \textbf{Cyclical encoding matters}: Replacing ordinal month/day with sin/cos features improved F1 by $\sim$0.5\%.
+\end{enumerate}
+
+\subsection{Limitations}
+\begin{itemize}[leftmargin=*]
+  \item \textbf{Extreme minority classes}: 6 and 5 samples respectively for classes 8--9 make reliable prediction statistically infeasible.
+  \item \textbf{No temporal validation}: Cross-validation assumes i.i.d. data; temporal drift (e.g., seasonal patterns across years) is not captured.
+  \item \textbf{Single model}: Ensemble of diverse models (e.g., LightGBM + CatBoost + XGBoost) could improve robustness.
+\end{itemize}
+
+% ════════════════════════════════════════════════════════════
+\section{Conclusion}
+
+We presented \textbf{InsureIQ}, a complete machine learning system for intelligent insurance bundle recommendation. The solution spans the full ML lifecycle: exploratory analysis, feature engineering, model training with cross-validation, deployment as a containerized microservice, and per-prediction explainability.
+
+Our LightGBM classifier achieves a macro F1 of 0.6290 with only 37 features and 300 trees, demonstrating that thoughtful feature engineering and proper handling of class imbalance outweigh model complexity. The production system provides a polished web interface with real-time prediction, interactive simulation, and transparent explanations — making AI-driven insurance recommendations both powerful and trustworthy.
+
+% ════════════════════════════════════════════════════════════
+\appendix
+\section{Repository Structure}
+
+\begin{lstlisting}[language={}, title={Project Tree}]
+insureiq/
+  backend/
+    main.py               # FastAPI application (6 endpoints)
+    model_service.py       # Model loading, feature engineering, inference
+    schemas.py             # Pydantic request/response models
+    bundles.py             # Bundle metadata (10 classes)
+    requirements.txt       # Python dependencies
+    model.pkl              # Trained LGBMClassifier artifact
+  frontend/
+    src/
+      App.jsx              # React router
+      api.js               # API client
+      pages/               # Home, Predict, Simulator, Analytics
+      components/          # Layout, BundleCard
+    package.json           # Node.js dependencies
+    vite.config.js         # Vite build config
+    tailwind.config.js     # TailwindCSS theme
+  report/
+    report.tex             # This document (LaTeX source)
+  .github/workflows/
+    ci.yml                 # CI/CD pipeline
+  Dockerfile.backend       # Backend container
+  Dockerfile.frontend      # Frontend multi-stage container
+  docker-compose.yml       # Orchestration
+  nginx.conf               # Reverse proxy config
+  README.md                # Setup & documentation
+  .gitignore               # Git exclusions
+  .editorconfig            # Editor conventions
+\end{lstlisting}
+
+\end{document}
